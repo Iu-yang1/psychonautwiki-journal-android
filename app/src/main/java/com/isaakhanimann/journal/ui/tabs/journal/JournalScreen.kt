@@ -84,8 +84,7 @@ fun JournalScreen(
     JournalScreen(
         navigateToExperiencePopNothing = navigateToExperiencePopNothing,
         navigateToAddIngestion = {
-            viewModel.resetAddIngestionTimes()
-            navigateToAddIngestion()
+            viewModel.resetAddIngestionTimes(navigateToAddIngestion)
         },
         navigateToCalendar = navigateToCalendar,
         isFavoriteEnabled = viewModel.isFavoriteEnabledFlow.collectAsState().value,

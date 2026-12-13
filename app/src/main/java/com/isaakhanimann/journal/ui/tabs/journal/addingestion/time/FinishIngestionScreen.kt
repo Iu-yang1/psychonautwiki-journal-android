@@ -88,7 +88,10 @@ fun FinishIngestionScreen(
         isEnteredTitleOk = viewModel.isEnteredTitleOk,
         consumerName = viewModel.consumerName,
         onChangeOfConsumerName = viewModel::changeConsumerName,
-        consumerNamesSorted = viewModel.sortedConsumerNamesFlow.collectAsState().value
+        consumerNamesSorted = viewModel.sortedConsumerNamesFlow.collectAsState().value,
+        isResolvingExperience = viewModel.isResolvingExperience,
+        isSaving = viewModel.isSaving,
+        saveFailed = viewModel.saveFailed
     )
 }
 
@@ -119,7 +122,10 @@ fun FinishIngestionScreen(
     isEnteredTitleOk: Boolean,
     consumerName: String,
     onChangeOfConsumerName: (String) -> Unit,
-    consumerNamesSorted: List<String>
+    consumerNamesSorted: List<String>,
+    isResolvingExperience: Boolean = false,
+    isSaving: Boolean = false,
+    saveFailed: Boolean = false
 ) {
     val focusManager = LocalFocusManager.current
     Scaffold(
@@ -130,7 +136,7 @@ fun FinishIngestionScreen(
         },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = !isLoadingColor,
+                visible = !isLoadingColor && !isResolvingExperience && !isSaving,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
@@ -171,9 +177,16 @@ fun FinishIngestionScreen(
 
                 CardWithTitle(title = stringResource(R.string.experience)) {
                     var isShowingDropDownMenu by remember { mutableStateOf(false) }
-                    Box {
+                    if (isResolvingExperience || isSaving) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    if (saveFailed) {
+                        Text(stringResource(R.string.error_saving_ingestion), color = MaterialTheme.colorScheme.error)
+                    }
+                    if (!isResolvingExperience) Box {
                         OutlinedButton(
                             onClick = { isShowingDropDownMenu = true },
+                            enabled = !isSaving,
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                         ) {
@@ -188,7 +201,7 @@ fun FinishIngestionScreen(
                             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                         }
                         DropdownMenu(
-                            expanded = isShowingDropDownMenu,
+                            expanded = isShowingDropDownMenu && !isSaving,
                             onDismissRequest = { isShowingDropDownMenu = false },
                             modifier = Modifier.fillMaxWidth(0.8f)
                         ) {
@@ -211,10 +224,11 @@ fun FinishIngestionScreen(
                             )
                         }
                     }
-                    AnimatedVisibility(visible = selectedExperience == null) {
+                    AnimatedVisibility(visible = selectedExperience == null && !isResolvingExperience) {
                         OutlinedTextField(
                             value = enteredTitle,
                             onValueChange = onChangeOfEnteredTitle,
+                            enabled = !isSaving,
                             singleLine = true,
                             label = { Text(text = stringResource(R.string.new_experience_title)) },
                             isError = !isEnteredTitleOk,

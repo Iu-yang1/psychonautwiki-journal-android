@@ -22,18 +22,15 @@ import com.isaakhanimann.journal.ui.utils.getInstant
 import com.isaakhanimann.journal.ui.utils.getLocalDateTime
 import com.isaakhanimann.journal.ui.utils.getStringOfPattern
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -60,6 +57,14 @@ class FinishIngestionScreenViewModel @Inject constructor(
     val ingestionTimePickerOptionFlow = MutableStateFlow(IngestionTimePickerOption.POINT_IN_TIME)
     val experiencesInRangeFlow = MutableStateFlow<List<ExperienceWithIngestions>>(emptyList())
     val selectedExperienceFlow = MutableStateFlow<ExperienceWithIngestions?>(null)
+    var isResolvingExperience by mutableStateOf(true)
+        private set
+    var isSaving by mutableStateOf(false)
+        private set
+    var saveFailed by mutableStateOf(false)
+        private set
+    private var experienceLookup: Job? = null
+    private var manualExperienceChoice = false
     var enteredTitle by mutableStateOf(LocalDateTime.now().getStringOfPattern("dd MMMM yyyy"))
     val isEnteredTitleOk get() = enteredTitle.isNotEmpty()
     var consumerName by mutableStateOf("")
@@ -68,8 +73,6 @@ class FinishIngestionScreenViewModel @Inject constructor(
         viewModelScope.launch {
             ingestionTimePickerOptionFlow.emit(ingestionTimePickerOption)
         }
-
-    private val sortedExperiencesFlow = experienceRepo.getSortedExperiencesWithIngestionsFlow()
 
     val sortedConsumerNamesFlow =
         experienceRepo.getSortedIngestions(limit = 200).map { ingestions ->
@@ -127,11 +130,6 @@ class FinishIngestionScreenViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5000)
         )
 
-    private val newExperienceIdToUseFlow: Flow<Int> = sortedExperiencesFlow.map { experiences ->
-        val previousMax = experiences.maxOfOrNull { it.experience.id } ?: 1
-        return@map previousMax + 1
-    }
-
     init {
         note = route.ingestionNotes ?: ""
 
@@ -159,7 +157,7 @@ class FinishIngestionScreenViewModel @Inject constructor(
                     updateTitleBasedOnTime(lastIngestionTimeOfExperience)
                 }
             }
-            updateExperiencesBasedOnSelectedTime()
+            refreshExperiences()
             val allCompanions = experienceRepo.getAllSubstanceCompanionsFlow().first()
             val thisCompanion = allCompanions.firstOrNull { it.substanceName == nameToUse }
             selectedColor = thisCompanion?.getSubstanceColor() ?: run {
@@ -173,147 +171,135 @@ class FinishIngestionScreenViewModel @Inject constructor(
         }
     }
 
-    fun onChangeOfSelectedExperience(experienceWithIngestions: ExperienceWithIngestions?) =
-        viewModelScope.launch {
-            selectedExperienceFlow.emit(experienceWithIngestions)
-        }
+    fun onChangeOfSelectedExperience(experienceWithIngestions: ExperienceWithIngestions?) {
+        if (isResolvingExperience || isSaving) return
+        manualExperienceChoice = true
+        selectedExperienceFlow.value = experienceWithIngestions
+    }
 
-    fun onChangeStartDateOrTime(newLocalDateTime: LocalDateTime) = viewModelScope.launch {
-        localDateTimeStartFlow.emit(newLocalDateTime)
-        updateExperiencesBasedOnSelectedTime()
-        val startTime = newLocalDateTime.atZone(ZoneId.systemDefault()).toInstant()
-        if (!hasTitleBeenChanged) {
-            updateTitleBasedOnTime(startTime)
-        }
-        val endTime = localDateTimeEndFlow.first().atZone(ZoneId.systemDefault()).toInstant()
+    fun onChangeStartDateOrTime(newLocalDateTime: LocalDateTime) {
+        if (isSaving) return
+        updateStart(newLocalDateTime)
+        val startTime = newLocalDateTime.getInstant()
+        val endTime = localDateTimeEndFlow.value.getInstant()
         if (startTime > endTime || Duration.between(startTime, endTime).toHours() > 24) {
             val newEndTime = startTime.plus(30, ChronoUnit.MINUTES)
-            localDateTimeEndFlow.emit(newEndTime.getLocalDateTime())
+            localDateTimeEndFlow.value = newEndTime.getLocalDateTime()
         }
     }
 
-    fun onChangeEndDateOrTime(newLocalDateTime: LocalDateTime) = viewModelScope.launch {
-        localDateTimeEndFlow.emit(newLocalDateTime)
-        val endTime = newLocalDateTime.atZone(ZoneId.systemDefault()).toInstant()
-        val startTime =
-            localDateTimeStartFlow.first().atZone(ZoneId.systemDefault()).toInstant()
+    fun onChangeEndDateOrTime(newLocalDateTime: LocalDateTime) {
+        if (isSaving) return
+        localDateTimeEndFlow.value = newLocalDateTime
+        val endTime = newLocalDateTime.getInstant()
+        val startTime = localDateTimeStartFlow.value.getInstant()
         if (startTime > endTime) {
             val newStartTime = endTime.minus(30, ChronoUnit.MINUTES)
-            localDateTimeStartFlow.emit(newStartTime.getLocalDateTime())
+            updateStart(newStartTime.getLocalDateTime())
         }
+    }
+
+    private fun updateStart(newDateTime: LocalDateTime) {
+        val dayChanged = localDateTimeStartFlow.value.toLocalDate() != newDateTime.toLocalDate()
+        localDateTimeStartFlow.value = newDateTime
+        if (!hasTitleBeenChanged) updateTitleBasedOnTime(newDateTime.getInstant())
+        if (dayChanged) refreshExperiences()
     }
 
     private fun updateTitleBasedOnTime(time: Instant) {
         enteredTitle = time.getStringOfPattern("dd MMMM yyyy")
     }
 
-    private suspend fun updateExperiencesBasedOnSelectedTime() {
-        val selectedInstant = localDateTimeStartFlow.value.getInstant()
-        val fromInstant = selectedInstant.minus(3, ChronoUnit.DAYS)
-        val toInstant = selectedInstant.plus(1, ChronoUnit.DAYS)
-        val experiencesInRange =
-            experienceRepo.getSortedExperiencesWithIngestionsWithSortDateBetween(
-                fromInstant = fromInstant,
-                toInstant = toInstant
-            )
-        experiencesInRangeFlow.emit(experiencesInRange)
-        val closestExperience = experiencesInRange.firstOrNull { experience ->
-            val sortedIngestions = experience.ingestions.sortedBy { it.time }
-            val firstIngestionTime =
-                sortedIngestions.firstOrNull()?.time ?: return@firstOrNull false
-            val upperBoundBasedOnFirstIngestion = firstIngestionTime.plus(15, ChronoUnit.HOURS)
-            val lastIngestionTime = sortedIngestions.lastOrNull()?.time ?: return@firstOrNull false
-            val upperBoundBasedOnLastIngestion = lastIngestionTime.plus(3, ChronoUnit.HOURS)
-            val finalUpperBound =
-                maxOf(upperBoundBasedOnFirstIngestion, upperBoundBasedOnLastIngestion)
-            val lowerBound = firstIngestionTime.minus(3, ChronoUnit.HOURS)
-            return@firstOrNull selectedInstant in lowerBound..finalUpperBound
+    private fun refreshExperiences() {
+        experienceLookup?.cancel()
+        isResolvingExperience = true
+        manualExperienceChoice = false
+        val date = localDateTimeStartFlow.value.toLocalDate()
+        experienceLookup = viewModelScope.launch {
+            val (candidates, suggested) =
+                experienceRepo.getExperiencesForIngestion(date, ZoneId.systemDefault())
+            experiencesInRangeFlow.value = candidates
+            selectedExperienceFlow.value = suggested
+            isResolvingExperience = false
         }
-        selectedExperienceFlow.emit(closestExperience)
     }
 
     fun createSaveAndDismissAfter(dismiss: () -> Unit) {
+        if (isResolvingExperience || isSaving) return
+        isSaving = true
+        saveFailed = false
+        val selectedId = selectedExperienceFlow.value?.experience?.id
+        val reuseSameDay = !manualExperienceChoice && !hasTitleBeenChanged
+        val zone = ZoneId.systemDefault()
+        val time = localDateTimeStartFlow.value.atZone(zone).toInstant()
         viewModelScope.launch {
-            createAndSaveIngestion()
-            withContext(Dispatchers.Main) {
-                dismiss()
+            try {
+                createAndSaveIngestion(selectedId, reuseSameDay, time, zone)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                saveFailed = true
+                if (selectedId != null) refreshExperiences()
+                return@launch
+            } finally {
+                isSaving = false
             }
+            dismiss()
         }
     }
 
-    private suspend fun createAndSaveIngestion() {
-        val experienceId = selectedExperienceFlow.firstOrNull()?.experience?.id ?: newExperienceIdToUseFlow.first()
-        val isNewExperience = selectedExperienceFlow.firstOrNull() == null
-        val time = localDateTimeStartFlow.first().getInstant()
-
-        val newExperience = if (isNewExperience) {
-            Experience(
-                id = experienceId,
-                title = enteredTitle,
-                text = "",
-                creationDate = Instant.now(),
-                sortDate = time,
-                location = null
-            )
-        } else null
+    private suspend fun createAndSaveIngestion(
+        selectedExperienceId: Int?,
+        reuseSameDay: Boolean,
+        time: Instant,
+        zone: ZoneId
+    ) {
+        val fallbackExperience = Experience(
+            id = 0,
+            title = enteredTitle,
+            text = "",
+            sortDate = time,
+            location = null
+        )
+        val companions = experienceRepo.getAllSubstanceCompanions().associateBy { it.substanceName }
 
         if (route.customRecipeId != null && route.recipeDose != null) {
-            val recipeWithSubcomponents = experienceRepo.getCustomRecipeWithSubcomponents(route.customRecipeId)
-            val subcomponents = recipeWithSubcomponents?.subcomponents
-
-            if (!subcomponents.isNullOrEmpty()) {
-                val recipeGroupId = UUID.randomUUID().toString()
-
-                subcomponents.forEachIndexed { index, subcomponent ->
-                    val ingestion = createIngestionFromSubcomponent(
-                        recipeWithSubcomponents.recipe.administrationRoute,
-                        subcomponent,
-                        time,
-                        experienceId,
-                        recipeGroupId
-                    )
-                    val substanceNameForCompanion = subcomponent.customUnitId?.let {
-                        experienceRepo.getCustomUnit(it)?.substanceName
-                    } ?: subcomponent.substanceName
-
-                    val companion = substanceNameForCompanion?.let { getOrCreateCompanionFor(it) }
-                        ?: SubstanceCompanion(substanceName = "Unknown", color = null, customColor = null)
-
-                    if (index == 0 && newExperience != null) {
-                        experienceRepo.insertIngestionExperienceAndCompanion(ingestion, newExperience, companion)
-                    } else {
-                        experienceRepo.insertIngestionAndCompanion(ingestion, companion)
-                    }
-                }
+            val recipe = checkNotNull(experienceRepo.getCustomRecipeWithSubcomponents(route.customRecipeId))
+            val recipeGroupId = UUID.randomUUID().toString()
+            val ingestions = recipe.subcomponents.map { subcomponent ->
+                val ingestion = createIngestionFromSubcomponent(
+                    recipe.recipe.administrationRoute, subcomponent, time, recipeGroupId
+                )
+                ingestion to (companions[ingestion.substanceName]
+                    ?: SubstanceCompanion(ingestion.substanceName, null, null))
             }
             val recipeCompanion = when(val color = selectedColor) {
                 is SubstanceColor.Predefined -> SubstanceCompanion(substanceName = substanceName, color = color.color, customColor = null)
                 is SubstanceColor.Custom -> SubstanceCompanion(substanceName = substanceName, color = null, customColor = color.value)
             }
-            experienceRepo.insert(recipeCompanion)
+            experienceRepo.saveJournalIngestions(
+                ingestions, selectedExperienceId, fallbackExperience, reuseSameDay, zone, recipeCompanion
+            )
 
         } else if (route.substanceName != null) {
-            val ingestion = createNewIngestion(experienceId)
-            val companion = getOrCreateCompanionFor(ingestion.substanceName)
-
-            if (newExperience != null) {
-                experienceRepo.insertIngestionExperienceAndCompanion(ingestion, newExperience, companion)
-            } else {
-                experienceRepo.insertIngestionAndCompanion(ingestion, companion)
-            }
+            val ingestion = createNewIngestion(time, zone)
+            val companion = companions[ingestion.substanceName]
+                ?: SubstanceCompanion(ingestion.substanceName, null, null)
+            experienceRepo.saveJournalIngestions(
+                listOf(ingestion to companion), selectedExperienceId, fallbackExperience, reuseSameDay, zone
+            )
         }
     }
 
-    private fun createIngestionFromSubcomponent(
+    private suspend fun createIngestionFromSubcomponent(
         route: AdministrationRoute,
         subcomponent: com.isaakhanimann.journal.data.room.experiences.entities.RecipeSubcomponent,
         time: Instant,
-        experienceId: Int,
         recipeGroupId: String
     ): Ingestion {
         val recipeDose = this.route.recipeDose ?: 1.0
 
-        val customUnit = subcomponent.customUnitId?.let { runBlocking { experienceRepo.getCustomUnit(it) } }
+        val customUnit = subcomponent.customUnitId?.let { experienceRepo.getCustomUnit(it) }
 
         val finalDose: Double?
         val finalDeviation: Double?
@@ -345,7 +331,7 @@ class FinishIngestionScreenViewModel @Inject constructor(
             isDoseAnEstimate = this.route.isEstimate,
             estimatedDoseStandardDeviation = finalDeviation,
             units = units,
-            experienceId = experienceId,
+            experienceId = 0,
             notes = note,
             stomachFullness = null,
             consumerName = consumerName.ifBlank { null },
@@ -355,17 +341,10 @@ class FinishIngestionScreenViewModel @Inject constructor(
         )
     }
 
-    private suspend fun getOrCreateCompanionFor(substance: String): SubstanceCompanion {
-        return experienceRepo.getAllSubstanceCompanions().find { it.substanceName == substance }
-            ?: SubstanceCompanion(substanceName = substance, color = null, customColor = null)
-    }
-
-    private suspend fun createNewIngestion(experienceId: Int): Ingestion {
-        val time = localDateTimeStartFlow.first().getInstant()
-        val ingestionTimePickerOption = ingestionTimePickerOptionFlow.first()
-        val endTime = when (ingestionTimePickerOption) {
+    private fun createNewIngestion(time: Instant, zone: ZoneId): Ingestion {
+        val endTime = when (ingestionTimePickerOptionFlow.value) {
             IngestionTimePickerOption.POINT_IN_TIME -> null
-            IngestionTimePickerOption.TIME_RANGE -> localDateTimeEndFlow.first().getInstant()
+            IngestionTimePickerOption.TIME_RANGE -> localDateTimeEndFlow.value.atZone(zone).toInstant()
         }
         return Ingestion(
             substanceName = route.substanceName ?: "Unknown",
@@ -376,7 +355,7 @@ class FinishIngestionScreenViewModel @Inject constructor(
             isDoseAnEstimate = route.isEstimate,
             estimatedDoseStandardDeviation = route.estimatedDoseStandardDeviation,
             units = route.units,
-            experienceId = experienceId,
+            experienceId = 0,
             notes = note,
             stomachFullness = null,
             consumerName = consumerName.ifBlank { null },

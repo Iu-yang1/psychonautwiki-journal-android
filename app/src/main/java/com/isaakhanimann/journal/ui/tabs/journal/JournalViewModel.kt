@@ -57,9 +57,10 @@ class JournalViewModel @Inject constructor(
 
     val isSearchEnabled = mutableStateOf(false)
 
-    fun resetAddIngestionTimes() = viewModelScope.launch {
+    fun resetAddIngestionTimes(onReady: () -> Unit) = viewModelScope.launch {
         userPreferences.saveLastIngestionTimeOfExperience(null)
         userPreferences.saveClonedIngestionTime(null)
+        onReady()
     }
 
     fun maybeMigrate() {

@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import androidx.room.withTransaction
 import com.isaakhanimann.journal.data.hrt.HrtRepository
 import javax.inject.Inject
@@ -103,11 +105,49 @@ class ExperienceRepository @Inject constructor(private val experienceDao: Experi
     suspend fun deleteUnusedSubstanceCompanions() =
         experienceDao.deleteUnusedSubstanceCompanions()
 
-    suspend fun getSortedExperiencesWithIngestionsWithSortDateBetween(
-        fromInstant: Instant,
-        toInstant: Instant
-    ): List<ExperienceWithIngestions> =
-        experienceDao.getSortedExperiencesWithIngestionsWithSortDateBetween(fromInstant, toInstant)
+    suspend fun getExperiencesForIngestion(
+        date: LocalDate,
+        zone: ZoneId
+    ): Pair<List<ExperienceWithIngestions>, ExperienceWithIngestions?> {
+        val dayStart = date.atStartOfDay(zone).toInstant()
+        val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val candidates = experienceDao.getExperiencesForIngestion(
+            date.minusDays(3).atStartOfDay(zone).toInstant(),
+            date.plusDays(2).atStartOfDay(zone).toInstant(),
+            dayStart,
+            dayEnd
+        )
+        val suggested = candidates.firstOrNull { candidate ->
+            val start = candidate.ingestions.minOfOrNull { it.time } ?: candidate.experience.sortDate
+            start >= dayStart && start < dayEnd
+        }
+        return candidates to suggested
+    }
+
+    suspend fun saveJournalIngestions(
+        ingestions: List<Pair<Ingestion, SubstanceCompanion>>,
+        selectedExperienceId: Int?,
+        fallbackExperience: Experience,
+        reuseSameDay: Boolean,
+        zone: ZoneId,
+        recipeCompanion: SubstanceCompanion? = null
+    ) = hrtRepository.database.withTransaction {
+        require(ingestions.isNotEmpty())
+        val experienceId = if (selectedExperienceId != null) {
+            checkNotNull(experienceDao.getExperience(selectedExperienceId))
+            selectedExperienceId
+        } else {
+            val date = fallbackExperience.sortDate.atZone(zone).toLocalDate()
+            val suggested = if (reuseSameDay) getExperiencesForIngestion(date, zone).second else null
+            suggested?.experience?.id ?: experienceDao.insert(fallbackExperience.copy(id = 0)).toInt()
+        }
+        for ((ingestion, companion) in ingestions) {
+            experienceDao.insert(ingestion.copy(experienceId = experienceId))
+            experienceDao.insert(companion)
+        }
+        recipeCompanion?.let { experienceDao.insert(it) }
+        experienceId
+    }
 
     fun getSortedExperienceWithIngestionsCompanionsAndRatingsFlow(): Flow<List<ExperienceWithIngestionsCompanionsAndRatings>> =
         experienceDao.getSortedExperienceWithIngestionsCompanionsAndRatingsFlow()
