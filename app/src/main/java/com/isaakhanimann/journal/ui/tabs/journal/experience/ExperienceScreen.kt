@@ -1,5 +1,7 @@
 package com.isaakhanimann.journal.ui.tabs.journal.experience
 
+import com.isaakhanimann.journal.ui.components.JournalTopAppBar
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -923,7 +925,7 @@ private fun ExperienceTopBar(
     addIngestion: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior
 ) {
-    TopAppBar(
+    JournalTopAppBar(
         title = { Text(oneExperienceScreenModel.title) },
         navigationIcon = {
             IconButton(onClick = navigateBack) {

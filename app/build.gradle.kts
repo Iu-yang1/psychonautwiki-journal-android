@@ -26,8 +26,8 @@ android {
         applicationId = "com.huanli233.journal.open"
         minSdk = 26
         targetSdk = 36
-        versionCode = 88
-        versionName = "11.18.10"
+        versionCode = 89
+        versionName = "11.18.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

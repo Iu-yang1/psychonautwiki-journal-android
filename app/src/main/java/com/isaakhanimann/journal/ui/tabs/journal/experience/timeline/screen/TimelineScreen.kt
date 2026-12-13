@@ -18,6 +18,8 @@
 
 package com.isaakhanimann.journal.ui.tabs.journal.experience.timeline.screen
 
+import com.isaakhanimann.journal.ui.components.JournalTopAppBar
+
 import android.content.res.Configuration
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -72,7 +74,7 @@ fun TimelineScreen(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
+            JournalTopAppBar(
                 title = { Text(title) }
             )
         }

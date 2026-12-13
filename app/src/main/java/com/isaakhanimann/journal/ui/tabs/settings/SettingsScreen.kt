@@ -19,12 +19,12 @@
 package com.isaakhanimann.journal.ui.tabs.settings
 
 import android.content.Intent
-import androidx.compose.material3.Surface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,7 +73,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -87,6 +86,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -96,6 +98,8 @@ import com.isaakhanimann.journal.JournalApp
 import com.isaakhanimann.journal.MainActivity
 import com.isaakhanimann.journal.R
 import com.isaakhanimann.journal.ui.VERSION_NAME
+import com.isaakhanimann.journal.ui.components.JournalTopAppBar
+import com.isaakhanimann.journal.ui.components.journalTouchTarget
 import com.isaakhanimann.journal.ui.utils.getStringOfPattern
 import com.isaakhanimann.journal.util.LangList
 import com.isaakhanimann.journal.util.LocaleDelegate
@@ -232,16 +236,10 @@ fun SettingsScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    var showRecovery by remember { mutableStateOf(false) }
-    if (showRecovery) androidx.compose.ui.window.Dialog(onDismissRequest = { showRecovery = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            com.isaakhanimann.journal.ui.main.RecoveryCenter(null, {}, { showRecovery = false })
-        }
-    }
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            JournalTopAppBar(
                 title = { Text(stringResource(R.string.settings)) }
             )
         },
@@ -253,7 +251,6 @@ fun SettingsScreen(
                 .fillMaxSize()
         ) {
             // UI Category
-            item { TextButton({ showRecovery = true }) { Text("本地恢复快照") } }
             item { PreferenceCategory(title = stringResource(R.string.ui)) }
 
             item {
@@ -749,10 +746,11 @@ private fun PreferenceCategory(title: String) {
     Text(
         text = title,
         color = MaterialTheme.colorScheme.primary,
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.titleMedium,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 16.dp)
+            .semantics { heading() }
     )
 }
 
@@ -770,6 +768,7 @@ private fun Preference(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .journalTouchTarget()
             .clickable(enabled = enabled, onClick = onClick)
             .padding(16.dp)
             .alpha(if (enabled) 1f else 0.6f),
@@ -809,7 +808,8 @@ private fun SwitchPreference(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .journalTouchTarget()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -23,6 +23,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.isaakhanimann.journal.R
@@ -54,7 +56,7 @@ fun SearchScreen(
 
     Scaffold(
         topBar = {
-            Surface(shadowElevation = 2.dp) {
+            Surface(color = MaterialTheme.colorScheme.background) {
                 SearchField(
                     modifier = Modifier
                         .statusBarsPadding()
@@ -238,7 +240,7 @@ fun SearchScreen(
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                 ) {
                     items(filteredCustomSubstances, key = { "custom:${it.id}" }, contentType = { "custom" }) { customSubstance ->
                         SubstanceRow(
@@ -290,7 +292,7 @@ fun SearchScreen(
 private fun FilterSectionTitle(text: String) {
     Text(
         text = text,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
         style = MaterialTheme.typography.titleMedium
     )
 }

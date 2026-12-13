@@ -38,6 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,13 +52,15 @@ import com.isaakhanimann.journal.data.room.experiences.entities.AdaptiveColor
 import com.isaakhanimann.journal.data.room.experiences.entities.SubstanceColor
 import com.isaakhanimann.journal.data.room.experiences.relations.ExperienceWithIngestions
 import com.isaakhanimann.journal.ui.YOU
+import com.isaakhanimann.journal.ui.components.JournalTopAppBar
 import com.isaakhanimann.journal.ui.tabs.journal.experience.components.CardWithTitle
 import com.isaakhanimann.journal.ui.tabs.journal.experience.rating.FloatingDoneButton
+import com.isaakhanimann.journal.ui.utils.getDateWithWeekdayText
 import java.time.LocalDateTime
 
 @Composable
 fun FinishIngestionScreen(
-    dismissAddIngestionScreens: () -> Unit,
+    dismissAddIngestionScreens: (Int) -> Unit,
     viewModel: FinishIngestionScreenViewModel = hiltViewModel()
 ) {
     val localDateTime = viewModel.localDateTimeStartFlow.collectAsState().value
@@ -130,8 +135,8 @@ fun FinishIngestionScreen(
     val focusManager = LocalFocusManager.current
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("$substanceName ingestion") }
+            JournalTopAppBar(
+                title = { Text(stringResource(R.string.ingestion_title, substanceName)) }
             )
         },
         floatingActionButton = {
@@ -181,7 +186,22 @@ fun FinishIngestionScreen(
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                     if (saveFailed) {
-                        Text(stringResource(R.string.error_saving_ingestion), color = MaterialTheme.colorScheme.error)
+                        Text(
+                            stringResource(R.string.error_saving_ingestion),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
+                        )
+                    }
+                    if (!isResolvingExperience) {
+                        val targetDate = selectedExperience?.let { selected ->
+                            (selected.ingestions.minOfOrNull { it.time } ?: selected.experience.sortDate)
+                                .getDateWithWeekdayText()
+                        } ?: localDateTimeStart.getDateWithWeekdayText()
+                        Text(
+                            text = targetDate,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                     if (!isResolvingExperience) Box {
                         OutlinedButton(
@@ -208,7 +228,17 @@ fun FinishIngestionScreen(
                             experiencesInRange.forEach { experienceWithIngestions ->
                                 val experience = experienceWithIngestions.experience
                                 DropdownMenuItem(
-                                    text = { Text(experience.title) },
+                                    text = {
+                                        Column {
+                                            Text(experience.title)
+                                            Text(
+                                                (experienceWithIngestions.ingestions.minOfOrNull { it.time } ?: experience.sortDate)
+                                                    .getDateWithWeekdayText(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
                                     onClick = {
                                         onChangeOfSelectedExperience(experienceWithIngestions)
                                         isShowingDropDownMenu = false

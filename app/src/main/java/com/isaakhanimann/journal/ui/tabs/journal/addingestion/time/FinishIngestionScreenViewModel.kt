@@ -224,7 +224,7 @@ class FinishIngestionScreenViewModel @Inject constructor(
         }
     }
 
-    fun createSaveAndDismissAfter(dismiss: () -> Unit) {
+    fun createSaveAndDismissAfter(dismiss: (Int) -> Unit) {
         if (isResolvingExperience || isSaving) return
         isSaving = true
         saveFailed = false
@@ -233,7 +233,7 @@ class FinishIngestionScreenViewModel @Inject constructor(
         val zone = ZoneId.systemDefault()
         val time = localDateTimeStartFlow.value.atZone(zone).toInstant()
         viewModelScope.launch {
-            try {
+            val experienceId = try {
                 createAndSaveIngestion(selectedId, reuseSameDay, time, zone)
             } catch (exception: CancellationException) {
                 throw exception
@@ -244,7 +244,7 @@ class FinishIngestionScreenViewModel @Inject constructor(
             } finally {
                 isSaving = false
             }
-            dismiss()
+            dismiss(experienceId)
         }
     }
 
@@ -253,7 +253,7 @@ class FinishIngestionScreenViewModel @Inject constructor(
         reuseSameDay: Boolean,
         time: Instant,
         zone: ZoneId
-    ) {
+    ): Int {
         val fallbackExperience = Experience(
             id = 0,
             title = enteredTitle,
@@ -263,7 +263,7 @@ class FinishIngestionScreenViewModel @Inject constructor(
         )
         val companions = experienceRepo.getAllSubstanceCompanions().associateBy { it.substanceName }
 
-        if (route.customRecipeId != null && route.recipeDose != null) {
+        return if (route.customRecipeId != null && route.recipeDose != null) {
             val recipe = checkNotNull(experienceRepo.getCustomRecipeWithSubcomponents(route.customRecipeId))
             val recipeGroupId = UUID.randomUUID().toString()
             val ingestions = recipe.subcomponents.map { subcomponent ->
@@ -281,7 +281,8 @@ class FinishIngestionScreenViewModel @Inject constructor(
                 ingestions, selectedExperienceId, fallbackExperience, reuseSameDay, zone, recipeCompanion
             )
 
-        } else if (route.substanceName != null) {
+        } else {
+            checkNotNull(route.substanceName)
             val ingestion = createNewIngestion(time, zone)
             val companion = companions[ingestion.substanceName]
                 ?: SubstanceCompanion(ingestion.substanceName, null, null)

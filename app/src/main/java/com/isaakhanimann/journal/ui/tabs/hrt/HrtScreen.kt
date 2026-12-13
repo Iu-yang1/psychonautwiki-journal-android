@@ -15,9 +15,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.isaakhanimann.journal.data.hrt.HrtLab
+import com.isaakhanimann.journal.R
+import com.isaakhanimann.journal.ui.components.JournalTopAppBar
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -51,10 +54,9 @@ fun HrtScreen(onOpenJournal: () -> Unit, viewModel: HrtViewModel = hiltViewModel
     var journalFirst by remember { mutableStateOf(preferences.getBoolean("journalFirst", false)) }
     LaunchedEffect(consumer) { associationId = null; productId = null; showReview = false }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("HRT", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            TextButton(onOpenJournal) { Text("打开日志") }
+    Column(Modifier.fillMaxSize()) {
+        JournalTopAppBar(title = { Text("HRT") }, actions = {
+            TextButton(onOpenJournal) { Text(stringResource(R.string.hrt_open_journal)) }
             Box {
                 IconButton({ managementMenu = true }) { Icon(Icons.Outlined.MoreVert, "HRT 管理") }
                 DropdownMenu(managementMenu, { managementMenu = false }) {
@@ -69,7 +71,7 @@ fun HrtScreen(onOpenJournal: () -> Unit, viewModel: HrtViewModel = hiltViewModel
                     })
                 }
             }
-        }
+        })
         Box(Modifier.padding(horizontal = 20.dp)) {
             TextButton({ consumerMenu = true }, contentPadding = PaddingValues(end = 8.dp)) {
                 Icon(Icons.Outlined.PersonOutline, null, Modifier.size(18.dp))
@@ -83,9 +85,9 @@ fun HrtScreen(onOpenJournal: () -> Unit, viewModel: HrtViewModel = hiltViewModel
                 }) }
             }
         }
-        PrimaryTabRow(tab) {
-            listOf("趋势", "化验", "库存").forEachIndexed { index, label ->
-                Tab(tab == index, { tab = index }, text = { Text(label) })
+        PrimaryTabRow(tab, containerColor = MaterialTheme.colorScheme.surface) {
+            listOf(R.string.hrt_trends, R.string.hrt_labs, R.string.hrt_inventory).forEachIndexed { index, label ->
+                Tab(tab == index, { tab = index }, text = { Text(stringResource(label)) })
             }
         }
         viewModel.message?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.primary) }
@@ -94,9 +96,18 @@ fun HrtScreen(onOpenJournal: () -> Unit, viewModel: HrtViewModel = hiltViewModel
                 when (tab) {
                     0 -> {
                         item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                LatestLabCard("雌二醇 · E2", e2Display, Modifier.weight(1f)) { tab = 1 }
-                                LatestLabCard("总睾酮", dashboard.testosterone, Modifier.weight(1f)) { tab = 1 }
+                            val e2Title = stringResource(R.string.hrt_estradiol)
+                            val testosteroneTitle = stringResource(R.string.hrt_testosterone)
+                            if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    LatestLabCard(e2Title, e2Display, Modifier.fillMaxWidth()) { tab = 1 }
+                                    LatestLabCard(testosteroneTitle, dashboard.testosterone, Modifier.fillMaxWidth()) { tab = 1 }
+                                }
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    LatestLabCard(e2Title, e2Display, Modifier.weight(1f)) { tab = 1 }
+                                    LatestLabCard(testosteroneTitle, dashboard.testosterone, Modifier.weight(1f)) { tab = 1 }
+                                }
                             }
                         }
                         item {

@@ -18,6 +18,8 @@
 
 package com.isaakhanimann.journal.ui.tabs.safer
 
+import com.isaakhanimann.journal.ui.components.JournalTopAppBar
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -81,7 +83,7 @@ fun SaferUseScreen(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
+            JournalTopAppBar(
                 title = { Text(stringResource(R.string.safer_use)) },
             )
         },

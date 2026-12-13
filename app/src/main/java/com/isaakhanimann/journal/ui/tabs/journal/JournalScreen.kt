@@ -1,6 +1,9 @@
 package com.isaakhanimann.journal.ui.tabs.journal
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -64,13 +66,26 @@ import com.isaakhanimann.journal.ui.tabs.journal.search.MultiSubstanceSearchHelp
 import com.isaakhanimann.journal.ui.tabs.journal.components.ExperienceRow
 import com.isaakhanimann.journal.ui.tabs.stats.EmptyScreenDisclaimer
 import com.isaakhanimann.journal.ui.theme.JournalTheme
+import com.isaakhanimann.journal.ui.components.JournalTopAppBar
+import com.isaakhanimann.journal.ui.components.journalPress
+import com.isaakhanimann.journal.ui.theme.JournalHighlightMillis
+import com.isaakhanimann.journal.ui.theme.LocalJournalReducedMotion
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun JournalScreen(
     navigateToExperiencePopNothing: (experienceId: Int) -> Unit,
     navigateToAddIngestion: () -> Unit,
     navigateToCalendar: () -> Unit,
+    savedExperienceId: Int? = null,
+    onSaveFeedbackShown: (Int) -> Unit = {},
     viewModel: JournalViewModel = hiltViewModel()
 ) {
     val experiences = viewModel.experiences.collectAsState().value
@@ -100,6 +115,8 @@ fun JournalScreen(
         allSubstances = allSubstances,
         onAddSubstance = viewModel::addSubstanceToSearch,
         onRemoveSubstance = viewModel::removeSubstanceFromSearch,
+        savedExperienceId = savedExperienceId,
+        onSaveFeedbackShown = onSaveFeedbackShown
     )
 }
 
@@ -122,13 +139,43 @@ fun JournalScreen(
     allSubstances: List<String>,
     onAddSubstance: (String) -> Unit,
     onRemoveSubstance: (String) -> Unit,
+    savedExperienceId: Int? = null,
+    onSaveFeedbackShown: (Int) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    val listState = rememberLazyListState()
+    val reducedMotion = LocalJournalReducedMotion.current
+    val highlight = remember { Animatable(0f) }
+    var highlightedId by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(savedExperienceId, reducedMotion) {
+        highlightedId = null
+        val id = savedExperienceId ?: return@LaunchedEffect
+        if (!reducedMotion && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            val visibleAtStart = listState.layoutInfo.visibleItemsInfo
+            val visible = withTimeoutOrNull(350) {
+                snapshotFlow {
+                    val layout = listState.layoutInfo
+                    layout.visibleItemsInfo.any {
+                        it.key == id && it.offset < layout.viewportEndOffset &&
+                            it.offset + it.size > layout.viewportStartOffset
+                    }
+                }.first { it }
+            } == true
+            if (visible && (visibleAtStart.isEmpty() || visibleAtStart.any { it.key == id } ||
+                    listState.firstVisibleItemIndex == 0)) {
+                highlightedId = id
+                highlight.snapTo(1f)
+                highlight.animateTo(0f, tween(JournalHighlightMillis))
+                highlightedId = null
+            }
+        }
+        onSaveFeedbackShown(id)
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
+            JournalTopAppBar(
                 title = { Text(stringResource(R.string.journal)) },
                 actions = {
                     IconToggleButton(
@@ -173,9 +220,13 @@ fun JournalScreen(
         },
         floatingActionButton = {
             if (!isSearchEnabled) {
+                val interaction = remember { MutableInteractionSource() }
+                val label = stringResource(R.string.add_ingestion)
                 ExtendedFloatingActionButton(
                     onClick = navigateToAddIngestion,
-                    icon = { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add)) },
+                    modifier = Modifier.journalPress(interaction).semantics { contentDescription = label },
+                    interactionSource = interaction,
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                     text = { Text(stringResource(R.string.ingestion)) },
                 )
             }
@@ -245,10 +296,9 @@ fun JournalScreen(
                 }
             } else {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    val listState = rememberLazyListState()
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(vertical = 8.dp)
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp)
                     ) {
                         items(experiences, key = { it.experience.id }) { experienceWithIngestions ->
                             ExperienceRow(
@@ -256,7 +306,10 @@ fun JournalScreen(
                                 navigateToExperienceScreen = {
                                     navigateToExperiencePopNothing(experienceWithIngestions.experience.id)
                                 },
-                                isTimeRelativeToNow = isTimeRelativeToNow
+                                isTimeRelativeToNow = isTimeRelativeToNow,
+                                highlight = if (highlightedId == experienceWithIngestions.experience.id) {
+                                    { highlight.value }
+                                } else null
                             )
                         }
                     }

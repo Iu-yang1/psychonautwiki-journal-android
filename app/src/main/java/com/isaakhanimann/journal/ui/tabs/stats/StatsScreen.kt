@@ -1,5 +1,8 @@
 package com.isaakhanimann.journal.ui.tabs.stats
 
+import com.isaakhanimann.journal.ui.components.JournalChartPanel
+import com.isaakhanimann.journal.ui.components.JournalTopAppBar
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -87,7 +90,7 @@ fun StatsScreen(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
+            JournalTopAppBar(
                 title = {
                     Text(
                         if (statsModel.consumerName == null) stringResource(R.string.statistics) else stringResource(
@@ -183,10 +186,12 @@ fun StatsScreen(
                         }
 
                         item {
-                            BarChart(
-                                buckets = statsModel.chartBuckets,
-                                startDateText = statsModel.startDateText,
-                            )
+                            JournalChartPanel(Modifier.padding(horizontal = 16.dp)) {
+                                BarChart(
+                                    buckets = statsModel.chartBuckets,
+                                    startDateText = statsModel.startDateText,
+                                )
+                            }
                         }
 
                         item {
@@ -194,7 +199,7 @@ fun StatsScreen(
                             Spacer(modifier = Modifier.height(16.dp))
                         }
 
-                        items(statsModel.statItems) { subStat ->
+                        items(statsModel.statItems, key = { it.substanceName }) { subStat ->
                             StatItemRow(
                                 subStat = subStat,
                                 onClick = {

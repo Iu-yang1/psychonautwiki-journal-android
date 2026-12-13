@@ -40,7 +40,12 @@ import com.isaakhanimann.journal.ui.tabs.safer.VolumetricDosingScreen
 import com.isaakhanimann.journal.ui.tabs.search.substance.SaferSniffingScreen
 import kotlinx.serialization.Serializable
 
-fun NavGraphBuilder.journalGraph(navController: NavHostController) {
+fun NavGraphBuilder.journalGraph(
+    navController: NavHostController,
+    savedExperienceId: () -> Int?,
+    onSaveFeedbackShown: (Int) -> Unit,
+    onIngestionSaved: (Int) -> Unit
+) {
     navigation<JournalTopLevelRoute>(
         startDestination = JournalScreenRoute,
     ) {
@@ -54,7 +59,9 @@ fun NavGraphBuilder.journalGraph(navController: NavHostController) {
                 },
                 navigateToCalendar = {
                     navController.navigate(CalendarRoute)
-                }
+                },
+                savedExperienceId = savedExperienceId(),
+                onSaveFeedbackShown = onSaveFeedbackShown
             )
         }
         composableWithTransitions<EditExperienceRoute> {
@@ -133,7 +140,7 @@ fun NavGraphBuilder.journalGraph(navController: NavHostController) {
                 }
             )
         }
-        addIngestionGraph(navController)
+        addIngestionGraph(navController, onIngestionSaved)
         composableWithTransitions<ExplainTimelineOnJournalTabRoute> { ExplainTimelineScreen() }
         composableWithTransitions<SaferSniffingRouteOnJournalTab> { SaferSniffingScreen() }
         composableWithTransitions<CalendarRoute> {

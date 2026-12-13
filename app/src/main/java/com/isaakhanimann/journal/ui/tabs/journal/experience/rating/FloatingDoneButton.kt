@@ -18,25 +18,35 @@
 
 package com.isaakhanimann.journal.ui.tabs.journal.experience.rating
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.isaakhanimann.journal.R
+import com.isaakhanimann.journal.ui.components.journalPress
 
 @Composable
 fun FloatingDoneButton(onDone: ()->Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val label = stringResource(R.string.done)
     ExtendedFloatingActionButton(
-        modifier = modifier,
+        modifier = modifier.journalPress(interaction).semantics { contentDescription = label },
+        interactionSource = interaction,
         onClick = onDone,
         icon = {
             Icon(
                 Icons.Filled.Done,
-                contentDescription = "Done"
+                contentDescription = null
             )
         },
-        text = { Text("Done") }
+        text = { Text(label) }
     )
 }

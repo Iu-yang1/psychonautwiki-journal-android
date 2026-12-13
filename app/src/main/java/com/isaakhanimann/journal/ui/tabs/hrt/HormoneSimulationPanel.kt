@@ -1,6 +1,8 @@
 package com.isaakhanimann.journal.ui.tabs.hrt
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,19 +17,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.isaakhanimann.journal.R
 import com.isaakhanimann.journal.data.hrt.*
+import com.isaakhanimann.journal.ui.components.JournalChartPanel
+import com.isaakhanimann.journal.ui.theme.JournalTabMillis
+import com.isaakhanimann.journal.ui.theme.LocalJournalReducedMotion
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -61,7 +69,8 @@ fun HormoneSimulationPanel(parent: HrtViewModel, consumer: String?, onOpenRecord
         chartPreferences.save(HormoneChartOptions(historyDays, forecastDays, analyteId, unit, gelReference, bridgeValerate))
         viewModel.configure(consumer, historyDays, forecastDays, analyteId, gelReference, bridgeValerate)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        var displayedRange by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("激素曲线 · 估算", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             IconButton({ optionsOpen = true }) { Icon(Icons.Outlined.Tune, "曲线设置") }
@@ -75,7 +84,9 @@ fun HormoneSimulationPanel(parent: HrtViewModel, consumer: String?, onOpenRecord
                 }
             }
         }
-        TextButton({ optionsOpen = true }) { Text("近 $historyDays 天") }
+        TextButton({ optionsOpen = true }, modifier = Modifier.weight(1.2f)) {
+            Text(if (forecastDays > 0) "近 $historyDays 天 · 预测 $forecastDays 天" else "近 $historyDays 天")
+        }
         }
         when (val current = state) {
             HormoneChartState.Loading -> CircularProgressIndicator()
@@ -84,10 +95,20 @@ fun HormoneSimulationPanel(parent: HrtViewModel, consumer: String?, onOpenRecord
                 val data = current.data
                 if (data.request != HormoneChartRequest(consumer, historyDays, forecastDays, analyteId, gelReference, bridgeValerate)) CircularProgressIndicator()
                 else {
-                    HormoneSimulationSummary(data, unit, viewModel.references.catalog, onOpenRecords) { id ->
-                        if (links.singleOrNull { it.ingestionId == id }?.medicationId == null || data.excluded.any { it.id == id.toString() && it.reason == "needs_formulation" }) onAssociate(id)
-                        else editId = id
-                    }
+                    val range = data.request.historyDays to data.request.forecastDays
+                    val animateRange = remember(range) { displayedRange?.let { it != range } == true }
+                    LaunchedEffect(range) { displayedRange = range }
+                    HormoneSimulationSummary(
+                        data,
+                        unit,
+                        viewModel.references.catalog,
+                        onOpenRecords,
+                        onEdit = { id ->
+                            if (links.singleOrNull { it.ingestionId == id }?.medicationId == null || data.excluded.any { it.id == id.toString() && it.reason == "needs_formulation" }) onAssociate(id)
+                            else editId = id
+                        },
+                        animateRange = animateRange
+                    )
                 }
             }
         }
@@ -98,7 +119,7 @@ fun HormoneSimulationPanel(parent: HrtViewModel, consumer: String?, onOpenRecord
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(1, 7, 30, 90, 180, 365).forEach { days -> FilterChip(historyDays == days, { historyDays = days }, label = { Text("近 $days 天") }) }
             }
-            Text("未来情景")
+            Text(stringResource(R.string.chart_model_forecast))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(0, 3, 7, 30).forEach { days -> FilterChip(forecastDays == days, { forecastDays = days }, label = { Text(if (days == 0) "不显示" else "$days 天") }) }
             }
@@ -133,7 +154,14 @@ fun HormoneSimulationPanel(parent: HrtViewModel, consumer: String?, onOpenRecord
 }
 
 @Composable
-fun HormoneSimulationSummary(data: HormoneChartData, unit: String, catalog: HormoneReferenceCatalog, onOpenRecords: () -> Unit, onEdit: (Int) -> Unit) {
+fun HormoneSimulationSummary(
+    data: HormoneChartData,
+    unit: String,
+    catalog: HormoneReferenceCatalog,
+    onOpenRecords: () -> Unit,
+    onEdit: (Int) -> Unit,
+    animateRange: Boolean = false
+) {
     var sourcesOpen by remember { mutableStateOf(false) }
     var excludedOpen by remember { mutableStateOf(false) }
     var tableOpen by remember { mutableStateOf(false) }
@@ -142,7 +170,9 @@ fun HormoneSimulationSummary(data: HormoneChartData, unit: String, catalog: Horm
     var timelineOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (data.history.isEmpty() && data.gelScenarios.isEmpty()) Text("暂无可纳入 ${data.request.analyteId} 模型的历史用药记录")
-        if (data.history.isNotEmpty() || data.forecast.isNotEmpty() || data.measured.isNotEmpty() || data.gelScenarios.isNotEmpty()) HormoneChart(data, unit)
+        if (data.history.isNotEmpty() || data.forecast.isNotEmpty() || data.measured.isNotEmpty() || data.gelScenarios.isNotEmpty()) {
+            HormoneChart(data, unit, animateRange)
+        }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TextButton({ otherHrtOpen = true }) { Text("已识别 ${data.recognizedHrt.size} 条") }
             Spacer(Modifier.weight(1f))
@@ -222,79 +252,195 @@ private fun HormoneDoseTimeline(data: HormoneChartData) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HormoneChart(data: HormoneChartData, unit: String) {
+fun HormoneChart(data: HormoneChartData, unit: String, animateRange: Boolean = false) {
     val actualColor = MaterialTheme.colorScheme.primary
     val forecastColor = MaterialTheme.colorScheme.secondary
     val labColor = MaterialTheme.colorScheme.tertiary
     val axis = MaterialTheme.colorScheme.outline
     val factor = when (unit) { "pmol/L" -> 3.671; "ng/mL" -> 0.001; else -> 1.0 }
-    val top = maxOf(data.history.maxOfOrNull { it.pgMl } ?: 0.0, data.forecast.maxOfOrNull { it.pgMl } ?: 0.0, data.measured.maxOfOrNull { it.value } ?: 0.0, data.gelScenarios.flatMap { it.history + it.forecast }.maxOfOrNull { it.pgMl } ?: 0.0, 1.0)
+    val top = remember(data) {
+        maxOf(
+            data.history.maxOfOrNull { it.pgMl } ?: 0.0,
+            data.forecast.maxOfOrNull { it.pgMl } ?: 0.0,
+            data.measured.maxOfOrNull { it.value } ?: 0.0,
+            data.gelScenarios.maxOfOrNull { scenario ->
+                maxOf(scenario.history.maxOfOrNull { it.pgMl } ?: 0.0, scenario.forecast.maxOfOrNull { it.pgMl } ?: 0.0)
+            } ?: 0.0,
+            1.0
+        )
+    }
     val scenarioColors = listOf(MaterialTheme.colorScheme.primary, if (isSystemInDarkTheme()) Color(0xFF80CBC4) else Color(0xFF00897B))
     val span = data.throughHours - data.fromHours
     var selected by remember(data) { mutableStateOf<HormoneHit?>(null) }
-    Text("0 – ${"%.4g".format(top * factor)} $unit", style = MaterialTheme.typography.labelSmall)
-    Canvas(Modifier.fillMaxWidth().height(240.dp).semantics { contentDescription = "历史模型实线、未来计划虚线、独立化验点；可点按查看时点" }
-        .pointerInput(data, unit) {
-            detectTapGestures { tap ->
-                val inset = 10.dp.toPx()
-                val width = size.width - 2 * inset; val height = size.height - 2 * inset
-                val time = data.fromHours + ((tap.x - inset) / width).coerceIn(0f, 1f) * span
-                val closeLab = data.measured.minByOrNull { point ->
-                    val x = inset + ((point.original.time/3600000.0 - data.fromHours)/span*width).toFloat()
-                    val y = inset + ((1 - point.value/top)*height).toFloat()
-                    (x-tap.x)*(x-tap.x) + (y-tap.y)*(y-tap.y)
-                }?.takeIf { point ->
-                    val x = inset + ((point.original.time/3600000.0 - data.fromHours)/span*width).toFloat()
-                    val y = inset + ((1 - point.value/top)*height).toFloat()
-                    abs(x - tap.x) <= 12.dp.toPx() && abs(y-tap.y) <= 12.dp.toPx()
-                }
-                selected = if (closeLab != null) HormoneHit(closeLab.original.time/3600000.0, closeLab.value, "实测 ${closeLab.original.comparison}")
-                else {
-                    val hits = if (data.gelScenarios.isNotEmpty()) data.gelScenarios.flatMap { scenario ->
-                        (if (time <= data.nowHours) scenario.history else scenario.forecast).map { HormoneHit(it.timeHours, it.pgMl, scenario.label) }
-                    } else (if (time <= data.nowHours) data.history else data.forecast).map { HormoneHit(it.timeHours, it.pgMl, "研究参考采样值") }
-                    hits.minByOrNull { hit ->
-                        val dx = inset + ((hit.time-data.fromHours)/span*width).toFloat()-tap.x
-                        val dy = inset + ((1-hit.value/top)*height).toFloat()-tap.y
-                        dx*dx+dy*dy
-                    }
+    val reducedMotion = LocalJournalReducedMotion.current
+    val chartOpacity = remember { Animatable(1f) }
+    LaunchedEffect(data.request, animateRange, reducedMotion) {
+        if (animateRange && !reducedMotion && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            chartOpacity.snapTo(0.72f)
+            chartOpacity.animateTo(1f, tween(JournalTabMillis))
+        } else {
+            chartOpacity.snapTo(1f)
+        }
+    }
+    JournalChartPanel {
+        val neutralLegend = MaterialTheme.colorScheme.onSurfaceVariant
+        val historyLegend = when (data.gelScenarios.size) {
+            0 -> actualColor
+            1 -> scenarioColors.first()
+            else -> neutralLegend
+        }
+        val forecastLegend = if (data.gelScenarios.isEmpty()) forecastColor else historyLegend
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (data.history.isNotEmpty() || data.gelScenarios.any { it.history.isNotEmpty() }) {
+                HormoneLegendItem(stringResource(R.string.chart_model_history), historyLegend)
+            }
+            if (data.forecast.isNotEmpty() || data.gelScenarios.any { it.forecast.isNotEmpty() }) {
+                HormoneLegendItem(stringResource(R.string.chart_model_forecast), forecastLegend, dashed = true)
+            }
+            if (data.measured.isNotEmpty()) {
+                HormoneLegendItem(stringResource(R.string.chart_measurement), labColor, point = true)
+            }
+        }
+        if (data.gelScenarios.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                data.gelScenarios.forEachIndexed { index, scenario ->
+                    HormoneLegendItem(scenario.label, scenarioColors[index % scenarioColors.size], swatch = true)
                 }
             }
-        }) {
-        val inset = 10.dp.toPx(); val width = size.width - 2*inset; val height = size.height - 2*inset
-        fun position(time: Double, value: Double) = Offset(inset + ((time-data.fromHours)/span*width).toFloat(), inset + ((1-value/top)*height).toFloat())
-        drawLine(axis, Offset(inset, inset), Offset(inset, inset+height))
-        drawLine(axis, Offset(inset, inset+height), Offset(inset+width, inset+height))
-        val nowX = position(data.nowHours, 0.0).x
-        drawLine(axis, Offset(nowX, inset), Offset(nowX, inset+height), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
-        fun path(samples: List<HormoneSample>): Path = Path().apply {
-            samples.forEachIndexed { index, sample -> val point = position(sample.timeHours, sample.pgMl); if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y) }
         }
-        if (data.gelScenarios.isEmpty() && data.history.isNotEmpty()) drawPath(path(data.history), actualColor, style = Stroke(2.dp.toPx()))
-        if (data.gelScenarios.isEmpty() && data.forecast.isNotEmpty()) drawPath(path(data.forecast), forecastColor, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))))
-        data.gelScenarios.forEachIndexed { index, scenario ->
-            val color = scenarioColors[index % scenarioColors.size]
-            drawPath(path(scenario.history), color, style = Stroke(2.dp.toPx()))
-            if (scenario.forecast.isNotEmpty()) drawPath(path(scenario.forecast), color, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))))
+        Text(
+            "0 – ${"%.4g".format(top * factor)} $unit",
+            color = neutralLegend,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Box(
+            Modifier.fillMaxWidth().height(240.dp)
+                .graphicsLayer { alpha = chartOpacity.value }
+                .semantics { contentDescription = "历史估算实线、预测曲线虚线、独立化验点；可点按查看时点" }
+                .pointerInput(data, unit) {
+                    detectTapGestures { tap ->
+                        val inset = 10.dp.toPx()
+                        val width = size.width - 2 * inset
+                        val height = size.height - 2 * inset
+                        val time = data.fromHours + ((tap.x - inset) / width).coerceIn(0f, 1f) * span
+                        fun position(hours: Double, value: Double) = Offset(
+                            inset + ((hours - data.fromHours) / span * width).toFloat(),
+                            inset + ((1 - value / top) * height).toFloat()
+                        )
+                        val closeLab = data.measured.minByOrNull { lab ->
+                            (position(lab.original.time / 3600000.0, lab.value) - tap).getDistanceSquared()
+                        }?.takeIf { lab ->
+                            val delta = position(lab.original.time / 3600000.0, lab.value) - tap
+                            abs(delta.x) <= 12.dp.toPx() && abs(delta.y) <= 12.dp.toPx()
+                        }
+                        selected = if (closeLab != null) {
+                            HormoneHit(closeLab.original.time / 3600000.0, closeLab.value, "实测 ${closeLab.original.comparison}")
+                        } else {
+                            val isHistory = time <= data.nowHours
+                            val hits = if (data.gelScenarios.isNotEmpty()) {
+                                data.gelScenarios.asSequence().flatMap { scenario ->
+                                    val samples = if (isHistory) scenario.history else scenario.forecast
+                                    samples.asSequence().map { HormoneHit(it.timeHours, it.pgMl, scenario.label) }
+                                }
+                            } else {
+                                val samples = if (isHistory) data.history else data.forecast
+                                samples.asSequence().map { HormoneHit(it.timeHours, it.pgMl, "研究参考采样值") }
+                            }
+                            hits.minByOrNull { hit -> (position(hit.time, hit.value) - tap).getDistanceSquared() }
+                        }
+                    }
+                }.drawWithCache {
+                    val inset = 10.dp.toPx()
+                    val width = size.width - 2 * inset
+                    val height = size.height - 2 * inset
+                    fun position(time: Double, value: Double) = Offset(
+                        inset + ((time - data.fromHours) / span * width).toFloat(),
+                        inset + ((1 - value / top) * height).toFloat()
+                    )
+                    val nowX = position(data.nowHours, 0.0).x
+                    val nowDash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))
+                    val solidStroke = Stroke(2.dp.toPx())
+                    val dashedStroke = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx())))
+                    fun path(samples: List<HormoneSample>): Path = Path().apply {
+                        samples.forEachIndexed { index, sample ->
+                            val point = position(sample.timeHours, sample.pgMl)
+                            if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y)
+                        }
+                    }
+                    val curves = if (data.gelScenarios.isEmpty()) {
+                        listOf(Triple(path(data.history), actualColor, solidStroke), Triple(path(data.forecast), forecastColor, dashedStroke))
+                    } else {
+                        data.gelScenarios.flatMapIndexed { index, scenario ->
+                            val color = scenarioColors[index % scenarioColors.size]
+                            listOf(Triple(path(scenario.history), color, solidStroke), Triple(path(scenario.forecast), color, dashedStroke))
+                        }
+                    }
+                    val labs = data.measured.map { lab ->
+                        position(lab.original.time / 3600000.0, lab.value) to lab.original.comparison
+                    }
+                    onDrawBehind {
+                        for (step in 1..3) {
+                            val guideY = inset + height * step / 4f
+                            drawLine(axis.copy(alpha = 0.14f), Offset(inset, guideY), Offset(inset + width, guideY))
+                        }
+                        drawLine(axis, Offset(inset, inset), Offset(inset, inset + height))
+                        drawLine(axis, Offset(inset, inset + height), Offset(inset + width, inset + height))
+                        drawLine(axis, Offset(nowX, inset), Offset(nowX, inset + height), pathEffect = nowDash)
+                        curves.forEach { (curve, color, stroke) -> drawPath(curve, color, style = stroke) }
+                        labs.forEach { (point, comparison) ->
+                            if (comparison == "=") drawCircle(labColor, 4.dp.toPx(), point)
+                            else drawCircle(labColor, 5.dp.toPx(), point, style = solidStroke)
+                        }
+                        selected?.let { hit ->
+                            val point = position(hit.time, hit.value)
+                            drawLine(axis, Offset(point.x, inset), Offset(point.x, inset + height), pathEffect = nowDash)
+                            drawCircle(axis, 6.dp.toPx(), point, style = Stroke(1.dp.toPx()))
+                        }
+                    }
+                }
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val label = MaterialTheme.typography.labelSmall
+            Text(modelTime(data.fromHours), Modifier.weight(1f), style = label)
+            Text(
+                modelTime(data.throughHours), Modifier.weight(1f), style = label,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End
+            )
         }
-        data.measured.forEach { lab ->
-            val point = position(lab.original.time/3600000.0, lab.value)
-            if (lab.original.comparison == "=") drawCircle(labColor, 4.dp.toPx(), point)
-            else drawCircle(labColor, 5.dp.toPx(), point, style = Stroke(2.dp.toPx()))
-        }
-        selected?.let { hit -> drawCircle(axis, 6.dp.toPx(), position(hit.time, hit.value), style = Stroke(1.dp.toPx())) }
+        HormoneSelectedValue({ selected }, factor, unit)
     }
-    Row { Text(modelTime(data.fromHours), style = MaterialTheme.typography.labelSmall); Spacer(Modifier.weight(1f)); Text(modelTime(data.throughHours), style = MaterialTheme.typography.labelSmall) }
+}
 
-    selected?.let { Text("${modelTime(it.time)} · ${it.label} ${"%.6g".format(it.value*factor)} $unit") }
+@Composable
+private fun HormoneSelectedValue(selected: () -> HormoneHit?, factor: Double, unit: String) {
+    selected()?.let { Text("${modelTime(it.time)} · ${it.label} ${"%.6g".format(it.value * factor)} $unit") }
+}
+
+@Composable
+private fun HormoneLegendItem(label: String, color: Color, dashed: Boolean = false, point: Boolean = false, swatch: Boolean = false) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Canvas(Modifier.size(if (swatch) 10.dp else 18.dp, 10.dp)) {
+            if (swatch) {
+                drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+            } else if (point) {
+                drawCircle(color, 3.dp.toPx())
+            } else {
+                val dash = if (dashed) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())) else null
+                drawLine(color, Offset(0f, center.y), Offset(size.width, center.y), 2.dp.toPx(), pathEffect = dash)
+            }
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
 }
 
 @Composable
 private fun HormoneValueTable(data: HormoneChartData, unit: String, onClose: () -> Unit) {
-    val rows = remember(data) {
+    val forecastLabel = stringResource(R.string.chart_model_forecast)
+    val rows = remember(data, forecastLabel) {
         (data.history.map { HormoneHit(it.timeHours, it.pgMl, if (data.gelScenarios.isEmpty()) "历史研究估算" else "非凝胶贡献（含桥接）") } +
-            data.forecast.filter { it.timeHours > data.nowHours }.map { HormoneHit(it.timeHours, it.pgMl, "未来情景") } +
+            data.forecast.filter { it.timeHours > data.nowHours }.map { HormoneHit(it.timeHours, it.pgMl, forecastLabel) } +
             data.gelScenarios.flatMap { scenario -> (scenario.history + scenario.forecast).map { HormoneHit(it.timeHours, it.pgMl, scenario.label) } } +
             data.measured.map { HormoneHit(it.original.time/3600000.0, it.value, "实测 ${it.original.comparison}") }).sortedBy { it.time }
     }

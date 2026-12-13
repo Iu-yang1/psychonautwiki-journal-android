@@ -21,7 +21,7 @@ import com.isaakhanimann.journal.ui.tabs.search.custom.AddCustomSubstanceAndCont
 import com.isaakhanimann.journal.ui.tabs.settings.customunits.add.FinishAddCustomUnitScreen
 import kotlinx.serialization.Serializable
 
-fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
+fun NavGraphBuilder.addIngestionGraph(navController: NavController, onIngestionSaved: (Int) -> Unit) {
     navigation<AddIngestionRoute>(
         startDestination = AddIngestionSearchRoute,
     ) {
@@ -229,10 +229,13 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
                 }
             )
         }
-        composableWithTransitions<FinishIngestionRoute> {
+        composableWithTransitions<FinishIngestionRoute> { finishEntry ->
             FinishIngestionScreen(
-                dismissAddIngestionScreens = {
-                    navController.popBackStack(route = AddIngestionRoute, inclusive = true)
+                dismissAddIngestionScreens = { experienceId ->
+                    if (navController.currentBackStackEntry == finishEntry) {
+                        navController.popBackStack(route = AddIngestionRoute, inclusive = true)
+                    }
+                    onIngestionSaved(experienceId)
                 },
             )
         }

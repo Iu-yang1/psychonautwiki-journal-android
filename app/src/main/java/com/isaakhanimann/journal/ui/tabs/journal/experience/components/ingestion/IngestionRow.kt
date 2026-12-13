@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -39,19 +40,22 @@ fun IngestionRow(
     val ingestion = ingestionWithCompanionAndCustomUnit.ingestion
     val actualCustomUnit = customUnit ?: ingestionWithCompanionAndCustomUnit.customUnit
 
+    val stackTime = LocalDensity.current.fontScale >= 1.5f
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 21.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         VerticalLine(color = ingestionWithCompanionAndCustomUnit.substanceCompanion?.getSubstanceColor() ?: SubstanceColor.Predefined(AdaptiveColor.RED))
+        if (!stackTime) Column(modifier = Modifier.widthIn(min = 56.dp, max = 96.dp)) { time() }
 
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            if (stackTime) time()
             val title = if (actualCustomUnit != null) {
                 "${ingestion.substanceName}, ${actualCustomUnit.name}"
             } else {
@@ -91,7 +95,7 @@ fun IngestionRow(
                     }
                 }
             }
-            Text(text = doseText, style = MaterialTheme.typography.bodyMedium)
+            Text(text = doseText, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
 
             val note = ingestion.notes
             if (!note.isNullOrBlank()) {
@@ -108,9 +112,6 @@ fun IngestionRow(
             DotRows(numDots = numDots)
         }
 
-        Column(modifier = Modifier.widthIn(min = 60.dp), horizontalAlignment = Alignment.End) {
-            time()
-        }
     }
 }
 

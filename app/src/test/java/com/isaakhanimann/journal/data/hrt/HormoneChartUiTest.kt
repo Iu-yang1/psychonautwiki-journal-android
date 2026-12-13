@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.isaakhanimann.journal.ui.tabs.hrt.HormoneSimulationSummary
@@ -32,10 +33,18 @@ class HormoneChartUiTest {
     @Test fun chartDistinguishesHistoryForecastAndMeasurementAndOpensValues() {
         compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { HormoneSimulationSummary(data(), "pg/mL", catalog, {}, {}) } } }
         compose.onNodeWithText("E2 用药", substring = true).assertDoesNotExist()
-        compose.onNodeWithContentDescription("历史模型实线、未来计划虚线、独立化验点；可点按查看时点").assertExists()
+        compose.onNodeWithContentDescription("历史估算实线、预测曲线虚线、独立化验点；可点按查看时点").assertExists()
         compose.onNodeWithContentDescription("曲线详情").performScrollTo().performClick()
         compose.onNodeWithText("数值表").performClick()
         compose.onNodeWithText("数值表 · pg/mL").assertIsDisplayed()
+    }
+
+    @Test fun chartCursorReportsOriginalSampleValueInSelectedUnits() {
+        val chart = data().copy(measured = emptyList())
+        compose.setContent { MaterialTheme { HormoneSimulationSummary(chart, "pmol/L", catalog, {}, {}) } }
+        compose.onNodeWithContentDescription("历史估算实线、预测曲线虚线、独立化验点；可点按查看时点")
+            .performTouchInput { click(Offset(width * 0.9f, height * 0.1f)) }
+        compose.onNodeWithText("研究参考采样值 367.100 pmol/L", substring = true).assertIsDisplayed()
     }
 
     @Test fun exclusionCorrectionCallbackAndOriginalRecordNavigationAreAvailable() {
@@ -73,7 +82,7 @@ class HormoneChartUiTest {
         val scenario = GelStudyScenario("reference", "凝胶资料情景", listOf(HormoneSample(0.0, 0.0), HormoneSample(24.0, 80.0)), emptyList(), listOf("1"), emptySet())
         val chart = data().copy(history = emptyList(), forecast = emptyList(), includedActual = emptyList(), gelScenarios = listOf(scenario))
         compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { HormoneSimulationSummary(chart, "pg/mL", catalog, {}, {}) } } }
-        compose.onNodeWithContentDescription("历史模型实线、未来计划虚线、独立化验点；可点按查看时点").assertExists()
+        compose.onNodeWithContentDescription("历史估算实线、预测曲线虚线、独立化验点；可点按查看时点").assertExists()
         compose.onNodeWithText("凝胶参考").assertDoesNotExist()
         compose.onNodeWithText("暂无可纳入 E2 模型的历史用药记录").assertDoesNotExist()
     }
@@ -82,7 +91,7 @@ class HormoneChartUiTest {
         compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) {
             HormoneSimulationSummary(data(), "pg/mL", catalog, {}, {})
         } } }
-        compose.onNodeWithContentDescription("历史模型实线、未来计划虚线、独立化验点；可点按查看时点").assertExists()
+        compose.onNodeWithContentDescription("历史估算实线、预测曲线虚线、独立化验点；可点按查看时点").assertExists()
         compose.onAllNodes(hasText("睾酮", substring = true)).assertCountEquals(0)
         compose.onNodeWithContentDescription("曲线详情").performScrollTo().performClick()
         compose.onAllNodes(hasText("抗雄记录纳入详情", substring = true)).assertCountEquals(0)

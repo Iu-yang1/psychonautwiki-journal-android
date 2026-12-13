@@ -43,7 +43,7 @@ class StartupUiTest {
         }
         labelBounds.forEach { assertEquals(labelBounds.first().center.y, it.center.y, 1f) }
         val iconBounds = labels.map { label ->
-            compose.onAllNodesWithContentDescription(label, useUnmergedTree = true)
+            compose.onAllNodesWithTag("tab-icon-$label", useUnmergedTree = true)
                 .fetchSemanticsNodes().maxBy { it.boundsInRoot.top }.boundsInRoot
         }
         iconBounds.forEach { assertEquals(iconBounds.first().center.y, it.center.y, 1f) }

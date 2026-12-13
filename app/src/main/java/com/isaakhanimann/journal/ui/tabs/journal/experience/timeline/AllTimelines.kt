@@ -20,6 +20,7 @@ package com.isaakhanimann.journal.ui.tabs.journal.experience.timeline
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +41,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -131,10 +134,10 @@ fun AllTimelines(
     val context = LocalContext.current
     val density = LocalDensity.current
     val axisLabelSize = MaterialTheme.typography.labelMedium.fontSize
-    val axisLabelTextPaint = remember(density) {
-        Paint().apply {
-            color =
-                if (isDarkTheme) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    val axisLabelTextPaint = remember(density, ink, axisLabelSize) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
             textAlign = Paint.Align.CENTER
             textSize = density.run { axisLabelSize.toPx() }
         }
@@ -143,10 +146,9 @@ fun AllTimelines(
     val dragTimeTextSize = MaterialTheme.typography.titleMedium
     val textMeasurer = rememberTextMeasurer()
     val ratingSize = MaterialTheme.typography.labelLarge.fontSize
-    val ratingTextPaint = remember(density) {
-        Paint().apply {
-            color =
-                if (isDarkTheme) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+    val ratingTextPaint = remember(density, ink, ratingSize) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
             textAlign = Paint.Align.CENTER
             textSize = density.run { ratingSize.toPx() }
         }
@@ -157,7 +159,8 @@ fun AllTimelines(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         currentTime = Instant.now()
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isShowingCurrentTime) {
+        if (!isShowingCurrentTime) return@LaunchedEffect
         while (true) {
             val fiveSeconds = 5000L
             delay(fiveSeconds)
@@ -167,7 +170,7 @@ fun AllTimelines(
     var dragPoint by remember { mutableStateOf<Offset?>(null) }
     val verticalDistanceFromFinger = LocalDensity.current.run { 60.dp.toPx() }
 
-    Canvas(modifier = modifier.pointerInput(Unit) {
+    Box(modifier = modifier.pointerInput(Unit) {
         detectHorizontalDragGestures(
             onHorizontalDrag = { change, _ ->
                 change.consume()
@@ -181,6 +184,7 @@ fun AllTimelines(
             }
         )
     }) {
+      Canvas(Modifier.matchParentSize().graphicsLayer()) {
         val canvasWithLabelsHeight = size.height
         val labelsHeight = axisLabelSize.toPx()
         val canvasWidth = size.width
@@ -217,6 +221,21 @@ fun AllTimelines(
                     isDarkTheme = isDarkTheme
                 )
             }
+        }
+        drawAxis(
+            axisDrawable = model.axisDrawable,
+            pixelsPerSec = pixelsPerSec,
+            canvasWidth = canvasWidth,
+            canvasHeight = canvasWithLabelsHeight,
+            textPaint = axisLabelTextPaint
+        )
+      }
+      Canvas(Modifier.matchParentSize()) {
+        val canvasWidth = size.width
+        val pixelsPerSec = canvasWidth / model.widthInSeconds
+        val labelsHeight = axisLabelSize.toPx()
+        inset(left = 0f, top = 0f, right = 0f, bottom = labelsHeight + strokeWidth) {
+            val canvasHeightWithVerticalLine = size.height
             if (isShowingCurrentTime) {
                 drawCurrentTime(
                     startTime = model.startTime,
@@ -245,13 +264,7 @@ fun AllTimelines(
                 )
             }
         }
-        drawAxis(
-            axisDrawable = model.axisDrawable,
-            pixelsPerSec = pixelsPerSec,
-            canvasWidth = canvasWidth,
-            canvasHeight = canvasWithLabelsHeight,
-            textPaint = axisLabelTextPaint
-        )
+      }
     }
 }
 

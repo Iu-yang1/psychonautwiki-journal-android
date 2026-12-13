@@ -3,7 +3,8 @@ package com.isaakhanimann.journal.ui.tabs.hrt
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawWithCache
+import com.isaakhanimann.journal.ui.components.JournalChartPanel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -95,21 +96,27 @@ fun LabTrendChart(points: List<NormalizedLab>) {
     val color = MaterialTheme.colorScheme.primary
     val boundsColor = MaterialTheme.colorScheme.tertiary
     val axis = MaterialTheme.colorScheme.outline
-    val minTime = points.minOf { it.original.time }
-    val maxTime = points.maxOf { it.original.time }
-    val top = points.maxOf { it.value }.coerceAtLeast(1.0)
+    val minTime = remember(points) { points.minOf { it.original.time } }
+    val maxTime = remember(points) { points.maxOf { it.original.time } }
+    val top = remember(points) { points.maxOf { it.value }.coerceAtLeast(1.0) }
+    JournalChartPanel {
     Text("0 – ${"%.2f".format(top)} ${points.first().unit}", style = MaterialTheme.typography.labelSmall)
-    Canvas(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = "化验趋势，${points.size} 个实测点；不等式结果以空心圆标示，不参与连线" }) {
+    Spacer(Modifier.fillMaxWidth().height(160.dp)
+        .semantics { contentDescription = "化验趋势，${points.size} 个实测点；不等式结果以空心圆标示，不参与连线" }
+        .drawWithCache {
         val inset = 10.dp.toPx()
         val width = size.width - 2 * inset
         val height = size.height - 2 * inset
+        val projectedPoints = points.map { point ->
+            val x = if (maxTime == minTime) width / 2 else width * ((point.original.time - minTime).toDouble() / (maxTime - minTime)).toFloat()
+            Offset(inset + x, inset + height * (1 - point.value / top).toFloat()) to (point.original.comparison == "=")
+        }
+        onDrawBehind {
         drawLine(axis, Offset(inset, inset), Offset(inset, inset + height))
         drawLine(axis, Offset(inset, inset + height), Offset(inset + width, inset + height))
         var previous: Offset? = null
-        points.forEach { point ->
-            val x = if (maxTime == minTime) width / 2 else width * ((point.original.time - minTime).toDouble() / (maxTime - minTime)).toFloat()
-            val position = Offset(inset + x, inset + height * (1 - point.value / top).toFloat())
-            if (point.original.comparison == "=") {
+        projectedPoints.forEach { (position, exact) ->
+            if (exact) {
                 previous?.let { drawLine(color, it, position, 2.dp.toPx()) }
                 drawCircle(color, 4.dp.toPx(), position)
                 previous = position
@@ -118,9 +125,14 @@ fun LabTrendChart(points: List<NormalizedLab>) {
                 previous = null
             }
         }
-    }
+        }
+    })
     val format = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.systemDefault())
-    Row { Text(format.format(Instant.ofEpochMilli(minTime)), style = MaterialTheme.typography.labelSmall); Spacer(Modifier.weight(1f)); Text(format.format(Instant.ofEpochMilli(maxTime)), style = MaterialTheme.typography.labelSmall) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(format.format(Instant.ofEpochMilli(minTime)), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+        Text(format.format(Instant.ofEpochMilli(maxTime)), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
+    }
 }
 
 data class LabInputDraft(val id: String = UUID.randomUUID().toString(), val value: String = "", val unit: String = "pg/mL", val method: String = "", val range: String = "")

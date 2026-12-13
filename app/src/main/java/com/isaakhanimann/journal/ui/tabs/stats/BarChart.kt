@@ -18,9 +18,7 @@
 
 package com.isaakhanimann.journal.ui.tabs.stats
 
-import android.graphics.Color
 import android.graphics.Paint
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -28,12 +26,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
@@ -44,17 +44,24 @@ fun BarChart(buckets: List<List<ColorCount>>, startDateText: String) {
         val tickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f)
         val labelStyle = MaterialTheme.typography.labelMedium.fontSize
         val labelHeight = with(LocalDensity.current) { labelStyle.toPx() }
-        Canvas(
+        val labelColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+        Spacer(
             modifier = Modifier
                 .padding(horizontal = 10.dp)
                 .fillMaxWidth()
                 .height(150.dp)
-        ) {
+                .drawWithCache {
             val canvasHeightOuter = size.height
-            if (canvasHeightOuter > 0) { // for unknown reason canvasHeight can be 0 and then the app crashes
-                val maxCount = buckets.maxOf { bucket ->
+            val maxCount = buckets.maxOfOrNull { bucket ->
                     bucket.sumOf { it.count }
-                }
+            } ?: 0
+            val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = labelHeight
+                color = labelColor
+                textAlign = Paint.Align.RIGHT
+            }
+            onDrawBehind {
+            if (canvasHeightOuter > 0 && maxCount > 0) {
                 val half = maxCount / 2
                 val halfLineHeight = half.toFloat() * canvasHeightOuter / maxCount
                 val halfLabelHeight = labelHeight / 2
@@ -66,21 +73,13 @@ fun BarChart(buckets: List<List<ColorCount>>, startDateText: String) {
                         half.toString(),
                         labelWidth - spaceBetweenLabelAndChart,
                         canvasHeightOuter - halfLineHeight + halfLabelHeight,
-                        Paint().apply {
-                            textSize = labelHeight
-                            color = Color.GRAY
-                            textAlign = Paint.Align.RIGHT
-                        }
+                        labelPaint
                     )
                     drawText(
                         maxCount.toString(),
                         labelWidth - spaceBetweenLabelAndChart,
                         halfLabelHeight,
-                        Paint().apply {
-                            textSize = labelHeight
-                            color = Color.GRAY
-                            textAlign = Paint.Align.RIGHT
-                        }
+                        labelPaint
                     )
                 }
                 inset(left = labelWidth, right = 0f, top = 0f, bottom = 0f) {
@@ -159,7 +158,8 @@ fun BarChart(buckets: List<List<ColorCount>>, startDateText: String) {
                     }
                 }
             }
-        }
+            }
+        })
         Row(
             modifier = Modifier
                 .padding(horizontal = 5.dp, vertical = 8.dp)
